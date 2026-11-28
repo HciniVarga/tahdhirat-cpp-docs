@@ -520,13 +520,77 @@ bool hasDuplicates(const vi& a){
 
 ---
 
-## 4.3 Multimap / Multiset (allow duplicates)
+## 4.3 Multiset (sorted, allows duplicates)
+
+`multiset` = `set` but allows duplicate values. Keeps elements sorted. O(log n) per op.
+**Critical trap:** `ms.erase(x)` erases ALL copies of `x`. To erase ONE copy, use `ms.erase(ms.find(x))`.
+
+### Creation & insertion
 
 ```cpp
-map<int,int, greater<int>> m;            // map sorted DESCENDING by key
-set<int, greater<int>> s;                // set sorted DESCENDING
-multimap<int,int> mm;                    // multiple values per key
-multiset<int> ms;                        // multiple copies of same value
+multiset<int> ms;
+ms.insert(5); ms.insert(5); ms.insert(3);   // {3, 5, 5}
+ms.count(5);                                // 2 (number of copies of 5)
+```
+
+### Access / membership (same as set)
+
+```cpp
+bool present = (ms.find(x) != ms.end());    // x present?
+int copies = ms.count(x);                   // how many copies of x
+auto it_lo = ms.lower_bound(x);             // first element >= x
+auto it_hi = ms.upper_bound(x);             // first element > x
+int smallest = *ms.begin();                 // minimum
+int largest  = *ms.rbegin();                // maximum
+for(int x : ms) cout << x << ' ';           // ascending, duplicates included
+```
+
+### Deletion (THE TRAP)
+
+```cpp
+ms.erase(5);                // erases ALL copies of 5  — usually NOT what you want
+auto it = ms.find(5);
+if(it != ms.end()) ms.erase(it);   // erases ONE copy of 5  — USE THIS
+ms.erase(it_lo, it_hi);            // erases range [it_lo, it_hi)
+ms.clear();
+```
+
+### Example: sliding window with duplicates
+
+```cpp
+// Maintain a sliding window of values, query max/min, handle duplicates
+multiset<int> window;
+for(int i = 0; i < n; i++){
+    window.insert(a[i]);
+    if(i >= k) window.erase(window.find(a[i - k]));   // remove ONE outgoing value
+    if(i >= k - 1){
+        int mx = *window.rbegin();   // window maximum
+        int mn = *window.begin();    // window minimum
+    }
+}
+```
+
+### Example: find second greater element
+
+```cpp
+multiset<int> ms;
+int secondGreater(int x){
+    auto it = ms.upper_bound(x);     // first element > x
+    if(it == ms.end()) return -1;
+    it = ms.upper_bound(*it);        // second element > x
+    if(it == ms.end()) return -1;
+    return *it;
+}
+```
+
+### multimap (key -> multiple values)
+
+```cpp
+multimap<int,int> mm;
+mm.insert({2, 10}); mm.insert({2, 20});   // key 2 maps to both 10 and 20
+auto range = mm.equal_range(2);           // {first, one-past-last} for key 2
+for(auto it = range.first; it != range.second; ++it)
+    cout << it->second << ' ';            // 10 20
 ```
 
 ---
@@ -2523,6 +2587,595 @@ void decompose(int entry, const vvi& adj){
     for(int v : adj[c]) if(!removed[v]) decompose(v, adj);
 }
 ```
+
+---
+
+[pagebreak]
+
+# 21. Linear Sieve + Smallest Prime Factor (SPF)
+
+Fast primality test + O(log n) factorization for many queries. Essential for 1400–2000 number theory problems where you factorize many numbers up to a bound.
+
+## When to use
+
+- You need to factorize many numbers ≤ N (e.g. N = 10^6 or 2×10^5).
+- You need the smallest prime factor of every number up to N.
+- Trial division (O(√n) per number) is too slow for many queries.
+
+## Linear sieve (O(N)) — produces primes[] + spf[]
+
+```cpp
+const int MAXN = 200005;
+int spf[MAXN];                 // smallest prime factor of each number
+vector<int> primes;
+
+void linearSieve(int n){
+    for(int i = 2; i <= n; i++){
+        if(spf[i] == 0){       // i is prime
+            spf[i] = i;
+            primes.push_back(i);
+        }
+        for(int p : primes){
+            if(p > spf[i] || (ll)i * p > n) break;
+            spf[i * p] = p;    // i * p's smallest prime factor is p
+        }
+    }
+}
+// Call linearSieve(MAXN - 1) once at start of main()
+```
+
+## Fast factorization using SPF — O(log n) per number
+
+```cpp
+// Returns vector of {prime, exponent}
+vector<pair<int,int>> factorizeFast(int x){
+    vector<pair<int,int>> factors;
+    while(x > 1){
+        int p = spf[x], cnt = 0;
+        while(x % p == 0){ x /= p; cnt++; }
+        factors.push_back({p, cnt});
+    }
+    return factors;
+}
+
+// Example: factorize(72) -> {2,3}, {3,2}  (72 = 2^3 * 3^2)
+```
+
+## Primality test using SPF
+
+```cpp
+bool isPrimeSPF(int x){
+    if(x < 2) return false;
+    return spf[x] == x;   // prime iff its smallest prime factor is itself
+}
+```
+
+## Number of divisors from factorization
+
+```cpp
+// If x = p1^e1 * p2^e2 * ... then number of divisors = (e1+1)*(e2+1)*...
+ll countDivisors(int x){
+    ll ans = 1;
+    for(auto [p, e] : factorizeFast(x)) ans *= (e + 1);
+    return ans;
+}
+```
+
+## Pitfalls
+
+- `spf[i] == 0` check identifies primes; composites get `spf` set during the sieve.
+- The inner loop breaks when `p > spf[i]` — this is what makes it linear (each composite marked once by its SPF).
+- For numbers > MAXN, use trial division or Miller-Rabin instead.
+
+---
+
+[pagebreak]
+
+# 22. Tarjan's Strongly Connected Components (SCC)
+
+Finds SCCs in a directed graph in O(V + E) with a single DFS pass. Needed for 2-SAT, condensation graphs, and problems where cycles collapse to single nodes.
+
+## When to use
+
+- Directed graph problems where you need to group mutually-reaching vertices.
+- 2-SAT (a variable and its negation in the same SCC = unsatisfiable).
+- Condensation DAG (collapse each SCC to one node → DAG).
+
+## Tarjan's SCC (single DFS, O(V + E))
+
+```cpp
+struct TarjanSCC {
+    int n, timer = 0;
+    vector<vector<int>> adj;
+    vector<int> disc, low, stk;
+    vector<bool> onStk;
+    vector<vector<int>> sccs;
+    vector<int> sccId;          // which SCC each vertex belongs to
+
+    TarjanSCC(int n) : n(n), adj(n), disc(n, -1), low(n),
+                       onStk(n, false), sccId(n, -1) {}
+
+    void addEdge(int u, int v){ adj[u].push_back(v); }
+
+    void dfs(int u){
+        disc[u] = low[u] = timer++;
+        stk.push_back(u);
+        onStk[u] = true;
+        for(int v : adj[u]){
+            if(disc[v] == -1){
+                dfs(v);
+                low[u] = min(low[u], low[v]);
+            } else if(onStk[v]){
+                low[u] = min(low[u], disc[v]);
+            }
+        }
+        if(disc[u] == low[u]){        // u is root of an SCC
+            vector<int> scc;
+            while(true){
+                int v = stk.back(); stk.pop_back();
+                onStk[v] = false;
+                sccId[v] = (int)sccs.size();
+                scc.push_back(v);
+                if(v == u) break;
+            }
+            sccs.push_back(scc);
+        }
+    }
+
+    void findSCCs(){
+        for(int i = 0; i < n; i++)
+            if(disc[i] == -1) dfs(i);
+    }
+};
+```
+
+## Usage example
+
+```cpp
+void solve(){
+    int n, m; cin >> n >> m;
+    TarjanSCC tarjan(n);
+    for(int i = 0; i < m; i++){
+        int u, v; cin >> u >> v;
+        tarjan.addEdge(u, v);
+    }
+    tarjan.findSCCs();
+    cout << "Number of SCCs: " << tarjan.sccs.size() << '\n';
+}
+// SCCs are output in reverse topological order.
+```
+
+## Pitfalls
+
+- Recursion depth can hit ~10^5 on large graphs → may stack-overflow on Windows. Use iterative Tarjan or increase stack for deep graphs.
+- SCCs come out in reverse topological order (first found = sink in condensation DAG).
+- `onStk[v]` check is essential — distinguishes back-edges from cross-edges.
+
+---
+
+[pagebreak]
+
+# 23. Manacher's Algorithm — Longest Palindromic Substring
+
+Finds all palindromic substrings (odd and even length) centered at every position in O(n). Useful for palindrome-related string problems.
+
+## When to use
+
+- Longest palindromic substring.
+- Count palindromic substrings.
+- Check if a substring is a palindrome in O(1) after O(n) preprocessing.
+
+## Manacher (odd + even lengths combined)
+
+```cpp
+// Returns vector pal where pal[i] = radius of palindrome
+//   i even  -> centered at str[i/2] (odd-length palindrome)
+//   i odd   -> centered between str[i/2] and str[i/2+1] (even-length)
+// pal[i] counts characters on ONE side including center (odd) or half-length (even)
+vector<int> manacher(const string& s){
+    int n = (int)s.size();
+    string t = "$";              // sentinels to avoid bounds checks
+    for(char c : s){ t += c; t += "$"; }
+    int m = (int)t.size();
+    vector<int> pal(m, 0);
+    int c = 0, r = 0;            // center and right edge of rightmost palindrome
+    for(int i = 1; i < m - 1; i++){
+        int mirr = 2 * c - i;
+        if(i < r) pal[i] = min(r - i, pal[mirr]);
+        while(t[i + pal[i] + 1] == t[i - pal[i] - 1]) pal[i]++;
+        if(i + pal[i] > r){ c = i; r = i + pal[i]; }
+    }
+    return pal;
+}
+
+// Longest palindromic substring length:
+int longestPalindrome(const string& s){
+    auto pal = manacher(s);
+    int best = 0;
+    for(int i = 1; i + 1 < (int)pal.size(); i += 2){
+        // odd-length palindrome centered at a character
+        best = max(best, pal[i] * 2 + 1);
+    }
+    for(int i = 2; i + 1 < (int)pal.size(); i += 2){
+        // even-length palindrome between characters
+        best = max(best, pal[i] * 2);
+    }
+    return best;
+}
+```
+
+## Pitfalls
+
+- Sentinels (`$`) at both ends and between characters prevent bounds-checking in the expansion loop.
+- `pal[i]` is the "radius" — for odd center at i, palindrome spans [i - pal[i], i + pal[i]] in the transformed string.
+- Complexity O(n) because the right edge `r` only moves forward.
+
+---
+
+[pagebreak]
+
+# 24. Kuhn's Algorithm — Maximum Bipartite Matching
+
+Finds the maximum matching in a bipartite graph in O(V × E) (simple, copy-paste friendly). Good alternative when Hopcroft-Karp is overkill.
+
+## When to use
+
+- Bipartite graph: assign each left vertex to at most one right vertex, maximize matches.
+- Problems like "assign tasks to workers", "match rows to columns".
+- When V × E is small enough (V, E up to ~10^3–10^4 typically).
+
+## Kuhn's algorithm (DFS augmenting paths, O(V × E))
+
+```cpp
+// Left part: vertices 0 .. n-1. Right part: vertices 0 .. k-1.
+// g[u] = list of right-side neighbors of left vertex u.
+int n, k;
+vector<vector<int>> g;
+vector<int> mt;          // mt[v] = left vertex matched to right vertex v (-1 if free)
+vector<bool> used;
+
+bool try_kuhn(int v){
+    if(used[v]) return false;
+    used[v] = true;
+    for(int to : g[v]){
+        if(mt[to] == -1 || try_kuhn(mt[to])){
+            mt[to] = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+int maxBipartiteMatching(){
+    mt.assign(k, -1);
+    int matching = 0;
+    for(int v = 0; v < n; v++){
+        used.assign(n, false);
+        if(try_kuhn(v)) matching++;
+    }
+    return matching;
+}
+```
+
+## Usage example
+
+```cpp
+void solve(){
+    cin >> n >> k;
+    g.assign(n, {});
+    for(int u = 0; u < n; u++){
+        int c; cin >> c;
+        while(c--){
+            int v; cin >> v; v--;   // right side 0-indexed
+            g[u].push_back(v);
+        }
+    }
+    cout << maxBipartiteMatching() << '\n';
+}
+```
+
+## Pitfalls
+
+- `used` must be reset for each left vertex (per DFS root).
+- Recursion depth: deep augmenting paths can stack-overflow on large graphs; Hopcroft-Karp (BFS + DFS) is faster and safer for big cases but more code.
+- Vertices on the right are indexed 0..k-1 in `mt`; left vertices 0..n-1 in `g`.
+
+---
+
+[pagebreak]
+
+# 25. Eulerian Path / Circuit — Hierholzer's Algorithm
+
+Finds a path that uses every edge exactly once (Eulerian trail/circuit) in O(E). Classic for "traverse all edges exactly once" problems.
+
+## When to use
+
+- "Traverse every edge exactly once" problems.
+- Directed or undirected graph, check degree conditions first.
+
+## Degree conditions
+
+Undirected:
+- Eulerian circuit: all vertices have even degree, all nonzero-degree vertices connected.
+- Eulerian path: exactly 0 or 2 vertices have odd degree; all nonzero-degree vertices connected.
+
+Directed:
+- Eulerian circuit: indegree[v] == outdegree[v] for all v, strongly connected (nonzero-degree part).
+- Eulerian path: one vertex has out = in + 1 (start), one has in = out + 1 (end), all others balanced.
+
+## Hierholzer's algorithm (iterative, O(E))
+
+```cpp
+// Undirected graph: adj[u] = list of neighbors (edges removed as used)
+// Returns vector of vertices forming Eulerian path, or empty if none exists.
+vector<int> eulerianPath(int n, vector<vector<int>>& adj){
+    // Find start vertex: odd-degree vertex if any, else any nonzero-degree vertex
+    int start = -1;
+    int oddCnt = 0;
+    for(int i = 0; i < n; i++){
+        if((int)adj[i].size() % 2 == 1){ oddCnt++; start = i; }
+        else if(!adj[i].empty() && start == -1) start = i;
+    }
+    if(oddCnt != 0 && oddCnt != 2) return {};   // no Eulerian path
+
+    vector<int> stack, circuit;
+    stack.push_back(start);
+    while(!stack.empty()){
+        int v = stack.back();
+        if(!adj[v].empty()){
+            int to = adj[v].back();
+            adj[v].pop_back();
+            // remove reverse edge (undirected)
+            auto& lst = adj[to];
+            lst.erase(find(lst.begin(), lst.end(), v));
+            stack.push_back(to);
+        } else {
+            circuit.push_back(v);
+            stack.pop_back();
+        }
+    }
+    reverse(circuit.begin(), circuit.end());
+    return circuit;
+}
+```
+
+## Usage example
+
+```cpp
+void solve(){
+    int n, m; cin >> n >> m;
+    vector<vector<int>> adj(n);
+    for(int i = 0; i < m; i++){
+        int u, v; cin >> u >> v;
+        adj[u].push_back(v);
+        adj[v].push_back(u);
+    }
+    auto circuit = eulerianPath(n, adj);
+    if(circuit.empty()) cout << "No Eulerian path\n";
+    else{
+        for(int v : circuit) cout << v << ' ';
+        cout << '\n';
+    }
+}
+```
+
+## Pitfalls
+
+- For undirected graphs, you must remove the reverse edge too (O(degree) with `find`+`erase`, or use edge indices for O(1)).
+- The `adj` is destroyed during the algorithm — copy it if you need the original.
+- Check connectivity of nonzero-degree vertices separately (Hierholzer assumes it).
+
+---
+
+[pagebreak]
+
+# 26. Sweep Line — Rectangle Union & 2D Geometry
+
+Turns a 2D geometric problem into a 1D event stream. Sorts events and maintains an active structure (Fenwick / set / map). Essential for rectangle-union and segment-intersection problems.
+
+## When to use
+
+- Area of union of axis-aligned rectangles.
+- Count intersection points of orthogonal segments.
+- Any 2D problem reducible to "sweep a line, maintain active set".
+
+## Rectangle union area (sweep + Fenwick, O(n log n))
+
+```cpp
+// Axis-aligned rectangles: (x1, y1) bottom-left, (x2, y2) top-right.
+// Returns total area of union.
+struct Event {
+    double x;
+    int type;   // 0 = rectangle starts (left edge), 1 = ends (right edge)
+    double y1, y2;
+    bool operator<(const Event& o) const { return x < o.x; }
+};
+
+double rectangleUnionArea(vector<tuple<double,double,double,double>>& rects){
+    vector<Event> events;
+    for(auto& [x1, y1, x2, y2] : rects){
+        events.push_back({x1, 0, y1, y2});
+        events.push_back({x2, 1, y1, y2});
+    }
+    sort(events.begin(), events.end());
+
+    // Coordinate-compress y-intervals (use map of y -> count for active heights)
+    // Simpler: track active y-intervals with a map of y -> delta
+    map<double,int> activeY;   // y -> net count of active intervals starting/ending
+    double prevX = events[0].x;
+    double area = 0;
+
+    auto activeHeight = [&](){
+        double h = 0, curY = -1e18, cnt = 0;
+        for(auto& [y, delta] : activeY){
+            if(cnt > 0) h += y - curY;
+            cnt += delta;
+            curY = y;
+        }
+        return h;
+    };
+
+    for(auto& e : events){
+        if(!activeY.empty()){
+            double width = e.x - prevX;
+            area += width * activeHeight();
+        }
+        if(e.type == 0){
+            activeY[e.y1]++; activeY[e.y2]--;
+        } else {
+            activeY[e.y1]--; activeY[e.y2]++;
+        }
+        // cleanup zero-count entries
+        if(activeY[e.y1] == 0) activeY.erase(e.y1);
+        if(activeY[e.y2] == 0) activeY.erase(e.y2);
+        prevX = e.x;
+    }
+    return area;
+}
+```
+
+## Pitfalls
+
+- Event ordering matters: process all events at the same x before computing area at that x (or handle ties carefully).
+- Coordinate compression is often needed for large coordinate ranges; the map-based version above handles it implicitly but is O(n log n) with larger constant.
+- For segment-intersection counting, use a Fenwick tree over compressed y-coordinates as the active structure.
+
+---
+
+[pagebreak]
+
+# 27. Ternary Search — Unimodal Function Optimization
+
+Finds the minimum or maximum of a unimodal function (increases then decreases, or vice versa) in O(log(range/eps)).
+
+## When to use
+
+- Function f(x) is unimodal on [l, r] (single peak/valley).
+- You can't solve analytically; binary search on derivative doesn't apply directly.
+- Common: minimize max of two monotone functions, convex cost functions.
+
+## Ternary search (continuous, O(log((r-l)/eps)))
+
+```cpp
+double f(double x);   // your unimodal function
+
+double ternarySearch(double l, double r, double eps = 1e-9, bool wantMax = true){
+    while(r - l > eps){
+        double m1 = l + (r - l) / 3;
+        double m2 = r - (r - l) / 3;
+        double f1 = f(m1), f2 = f(m2);
+        if(wantMax){
+            if(f1 < f2) l = m1;   // max is to the right
+            else        r = m2;   // max is to the left
+        } else {
+            if(f1 < f2) r = m2;   // min is to the left
+            else        l = m1;   // min is to the right
+        }
+    }
+    return f((l + r) / 2);
+}
+```
+
+## Ternary search (integer domain)
+
+```cpp
+// f defined on integers, unimodal, find x maximizing f(x) in [l, r]
+ll ternarySearchInt(ll l, ll r, function<ll(ll)> f, bool wantMax = true){
+    while(r - l > 2){
+        ll m1 = l + (r - l) / 3;
+        ll m2 = r - (r - l) / 3;
+        ll f1 = f(m1), f2 = f(m2);
+        if(wantMax){
+            if(f1 < f2) l = m1; else r = m2;
+        } else {
+            if(f1 < f2) r = m2; else l = m1;
+        }
+    }
+    ll best = l, bestVal = f(l);
+    for(ll x = l + 1; x <= r; x++){
+        ll v = f(x);
+        if(wantMax ? v > bestVal : v < bestVal){
+            best = x; bestVal = v;
+        }
+    }
+    return best;
+}
+```
+
+## Pitfalls
+
+- **Only works on unimodal functions.** If f has multiple local optima, ternary search gives wrong answer.
+- Integer version: the final linear scan over the small remaining range (≤3 points) is essential.
+- Use enough iterations / small eps; 200–300 iterations is typical for 1e-6 precision.
+- If f is actually monotone, binary search is simpler and correct.
+
+---
+
+[pagebreak]
+
+# 28. Chinese Remainder Theorem (CRT)
+
+Solves systems of congruences x ≡ aᵢ (mod mᵢ). Handles both coprime and non-coprime moduli. Useful for number theory problems with modular constraints.
+
+## When to use
+
+- Find x satisfying multiple remainder conditions.
+- Combine results from mod-prime computations.
+- "Smallest x such that x % mᵢ = aᵢ for all i".
+
+## Extended Euclid recap
+
+```cpp
+ll extGcd(ll a, ll b, ll &x, ll &y){
+    if(b == 0){ x = 1; y = 0; return a; }
+    ll x1, y1;
+    ll g = extGcd(b, a % b, x1, y1);
+    x = y1;
+    y = x1 - (a / b) * y1;
+    return g;
+}
+```
+
+## CRT for two congruences (general, handles non-coprime)
+
+```cpp
+// Solve x ≡ a1 (mod m1), x ≡ a2 (mod m2)
+// Returns {x, lcm(m1,m2)} or {-1, -1} if no solution
+pair<ll,ll> crtPair(ll a1, ll m1, ll a2, ll m2){
+    ll x, y;
+    ll g = extGcd(m1, m2, x, y);
+    if((a2 - a1) % g != 0) return {-1, -1};   // incompatible
+    ll lcm = m1 / g * m2;
+    ll diff = (a2 - a1) % g;                   // should be 0 here
+    // x = a1 + m1 * ((a2 - a1)/g * x mod (m2/g))
+    ll p = (a2 - a1) / g % (m2 / g);
+    if(p < 0) p += m2 / g;
+    ll res = (a1 + m1 % lcm * (p * x % (m2 / g)) % lcm) % lcm;
+    if(res < 0) res += lcm;
+    return {res, lcm};
+}
+```
+
+## CRT for many congruences
+
+```cpp
+// Fold pairs: start with x ≡ a[0] (mod m[0]), merge with each next
+pair<ll,ll> crt(vector<ll>& a, vector<ll>& m){
+    ll r = a[0], M = m[0];
+    for(size_t i = 1; i < a.size(); i++){
+        auto [nr, nM] = crtPair(r, M, a[i], m[i]);
+        if(nr == -1) return {-1, -1};   // no solution
+        r = nr; M = nM;
+    }
+    return {r, M};
+}
+```
+
+## Pitfalls
+
+- Intermediate products can overflow `ll`; use `__int128` or `long double` for multiplication when moduli are large (~10^9+).
+- Non-coprime moduli: solution exists iff aᵢ ≡ aⱼ (mod gcd(mᵢ, mⱼ)) for all pairs.
+- Result is unique modulo lcm of all moduli; the smallest non-negative solution is `r % M`.
 
 ---
 

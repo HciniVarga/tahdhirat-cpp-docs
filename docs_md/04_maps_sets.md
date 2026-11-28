@@ -116,13 +116,77 @@ bool hasDuplicates(const vi& a){
 
 ---
 
-## 4.3 Multimap / Multiset (allow duplicates)
+## 4.3 Multiset (sorted, allows duplicates)
+
+`multiset` = `set` but allows duplicate values. Keeps elements sorted. O(log n) per op.
+**Critical trap:** `ms.erase(x)` erases ALL copies of `x`. To erase ONE copy, use `ms.erase(ms.find(x))`.
+
+### Creation & insertion
 
 ```cpp
-map<int,int, greater<int>> m;            // map sorted DESCENDING by key
-set<int, greater<int>> s;                // set sorted DESCENDING
-multimap<int,int> mm;                    // multiple values per key
-multiset<int> ms;                        // multiple copies of same value
+multiset<int> ms;
+ms.insert(5); ms.insert(5); ms.insert(3);   // {3, 5, 5}
+ms.count(5);                                // 2 (number of copies of 5)
+```
+
+### Access / membership (same as set)
+
+```cpp
+bool present = (ms.find(x) != ms.end());    // x present?
+int copies = ms.count(x);                   // how many copies of x
+auto it_lo = ms.lower_bound(x);             // first element >= x
+auto it_hi = ms.upper_bound(x);             // first element > x
+int smallest = *ms.begin();                 // minimum
+int largest  = *ms.rbegin();                // maximum
+for(int x : ms) cout << x << ' ';           // ascending, duplicates included
+```
+
+### Deletion (THE TRAP)
+
+```cpp
+ms.erase(5);                // erases ALL copies of 5  — usually NOT what you want
+auto it = ms.find(5);
+if(it != ms.end()) ms.erase(it);   // erases ONE copy of 5  — USE THIS
+ms.erase(it_lo, it_hi);            // erases range [it_lo, it_hi)
+ms.clear();
+```
+
+### Example: sliding window with duplicates
+
+```cpp
+// Maintain a sliding window of values, query max/min, handle duplicates
+multiset<int> window;
+for(int i = 0; i < n; i++){
+    window.insert(a[i]);
+    if(i >= k) window.erase(window.find(a[i - k]));   // remove ONE outgoing value
+    if(i >= k - 1){
+        int mx = *window.rbegin();   // window maximum
+        int mn = *window.begin();    // window minimum
+    }
+}
+```
+
+### Example: find second greater element
+
+```cpp
+multiset<int> ms;
+int secondGreater(int x){
+    auto it = ms.upper_bound(x);     // first element > x
+    if(it == ms.end()) return -1;
+    it = ms.upper_bound(*it);        // second element > x
+    if(it == ms.end()) return -1;
+    return *it;
+}
+```
+
+### multimap (key -> multiple values)
+
+```cpp
+multimap<int,int> mm;
+mm.insert({2, 10}); mm.insert({2, 20});   // key 2 maps to both 10 and 20
+auto range = mm.equal_range(2);           // {first, one-past-last} for key 2
+for(auto it = range.first; it != range.second; ++it)
+    cout << it->second << ' ';            // 10 20
 ```
 
 ---
